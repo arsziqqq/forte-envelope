@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Forte · Конверт</title>
+<style>
+/* ============================================================
+   Токены — меняйте здесь
+   ============================================================ */
+:root{
+  --navy:#072146;          /* цвет логотипа Forte */
+  --env-hi:#1A4A8F;
+  --env:#103873;
+  --env-lo:#0A2756;
+  --sky:#55B3FF;
+  --bg:#EEF1F6;
+  --bg-edge:#D7DEE9;
+  --text:#0B0F1C;
+  --muted:#64748B;
+  --ease:cubic-bezier(.23,1,.32,1);
+
+  /* геометрия: высокий конверт ~1:2, карточки 9:16 как у креативов */
+  --eh:min(540px,70vh,70svh,125vw);
+  --ew:calc(var(--eh)*.52);
+  --sh:calc(var(--eh)*.11);
+  --cw:calc(var(--ew)*.84);
+  --ch:calc(var(--cw)*16/9);
+  --r:10px;
+
+  --paper:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 -.22'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23f)'/%3E%3C/svg%3E");
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#0E1626;--bg-edge:#070C16;--text:#F8FAFC;--muted:#94A3B8}
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{overflow:hidden;overscroll-behavior:none;
+  font-family:-apple-system,"SF Pro Text","Inter",system-ui,sans-serif;-webkit-font-smoothing:antialiased;
+  color:var(--text);background:radial-gradient(110% 80% at 50% 40%,var(--bg),var(--bg-edge))}
+button{font:inherit;color:inherit}
+
+.stage{position:fixed;inset:0;display:grid;place-items:center;perspective:1200px}
+.ground{position:absolute;left:50%;top:50%;width:calc(var(--ew)*1.15);height:calc(var(--ew)*.2);
+  transform:translate(-50%,calc(var(--eh)*.5 + 18px));border-radius:50%;
+  background:radial-gradient(closest-side,rgba(10,25,50,.3),transparent);transition:opacity .5s}
+.stage.open .ground{opacity:0}
+.scene{position:relative;width:var(--ew);height:var(--eh);transform-style:preserve-3d;will-change:transform}
+
+/* ---------- конверт ---------- */
+.back,.front,.strip{position:absolute;left:0;width:100%}
+.back{top:0;height:100%;border-radius:var(--r);background:linear-gradient(180deg,#071B3D,#0A2652)}
+.front{top:var(--sh);height:calc(100% - var(--sh));z-index:3;border-radius:0 0 var(--r) var(--r);
+  background:var(--paper),linear-gradient(158deg,var(--env-hi) 0%,var(--env) 48%,var(--env-lo) 100%);
+  background-size:180px,100%;
+  box-shadow:0 28px 50px -22px rgba(5,20,50,.6)}
+.front::before{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.16) 46%,transparent 62%);
+  background-size:280% 100%;background-position:calc(50% + var(--sx,0) * 70%) 0;mix-blend-mode:soft-light}
+/* выдавленная буква F */
+.emboss{position:absolute;left:50%;top:44%;width:24%;transform:translate(-50%,-50%);aspect-ratio:884/1413}
+.emboss svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.emboss .lo{transform:translate(1.2px,1.6px);fill:rgba(255,255,255,.16)}
+.emboss .hi{transform:translate(-.8px,-1px);fill:rgba(0,0,0,.45)}
+.emboss .mid{fill:#0B2D62}
+
+.strip{top:0;height:var(--sh);z-index:4;border-radius:var(--r) var(--r) 0 0;
+  background:var(--paper),linear-gradient(180deg,var(--env-hi),#16437F);background-size:180px,100%;
+  transform-origin:var(--ox,0px) 100%}
+/* шов-перфорация */
+.strip::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;
+  background:repeating-linear-gradient(90deg,rgba(0,10,30,.45) 0 3px,transparent 3px 6px);
+  box-shadow:0 1px 0 rgba(255,255,255,.12)}
+.torn-wrap{position:absolute;left:0;top:0;width:100%;height:calc(var(--sh) + 8px);z-index:5;pointer-events:none;transform-origin:50% 60%;
+  transform-style:preserve-3d;perspective:1300px;perspective-origin:50% 50%;filter:drop-shadow(0 8px 10px rgba(0,10,30,.32))}
+.torn-wrap.flying{filter:none;z-index:40}
+/* срез полоски: лицевая сторона + изнанка (видна, когда полоска переворачивается в полёте) */
+.slice{position:absolute;left:0;top:0;width:100%;height:100%;transform-style:preserve-3d}
+.slice > *{backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.slice .ba{position:absolute;inset:0;transform:rotateY(180deg);transform-origin:50% 50%;
+  background:#E4E1E6 repeating-linear-gradient(45deg,rgba(90,80,110,.16) 0 1px,transparent 1px 5px),
+             repeating-linear-gradient(-45deg,rgba(90,80,110,.16) 0 1px,transparent 1px 5px)}
+.strip.torn::before{content:"";position:absolute;inset:0;background:rgba(2,12,34,var(--shade,0));pointer-events:none}
+.strip.torn{top:0;height:calc(var(--sh) + 8px);border-radius:var(--r) var(--r) 0 0;background-size:180px,100% var(--sh);background-repeat:repeat,no-repeat;
+}
+.strip.torn::after{bottom:8px}
+/* белые волокна бумаги на линии отрыва */
+.fringe{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;
+  background:linear-gradient(90deg,#fff 0%,#eef6ff 25%,#fff4ea 50%,#eef3ff 75%,#fff 100%)}
+
+.hit{position:absolute;left:-16px;right:-16px;top:-24px;height:calc(var(--sh) + 48px);z-index:8;
+  background:none;border:0;padding:0;cursor:grab;touch-action:none;-webkit-tap-highlight-color:transparent;border-radius:12px}
+.hit:active{cursor:grabbing}
+.hit:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+
+/* ---------- радужные ленты ---------- */
+.rays{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;z-index:1;pointer-events:none;
+  filter:drop-shadow(0 0 7px rgba(50,100,255,.85)) drop-shadow(0 0 18px rgba(60,110,255,.45))}
+
+/* ---------- карточки ---------- */
+.cards{position:absolute;inset:0;z-index:2;perspective:1400px;transform-style:preserve-3d}
+.card{position:absolute;left:calc((var(--ew) - var(--cw))/2);top:calc(var(--eh) - var(--ch) - 8px);
+  width:var(--cw);height:var(--ch);perspective:900px;touch-action:none;will-change:transform}
+.stage.fanned .card{cursor:pointer}
+.float{width:100%;height:100%;transform-style:preserve-3d}
+/* парение: каждая карточка со своим темпом и задержкой */
+.stage.fanned .float{animation:float var(--fd,5s) ease-in-out var(--fdl,0s) infinite}
+@keyframes float{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(var(--fy,-10px)) rotate(.9deg)}}
+@media (prefers-reduced-motion:reduce){.stage.fanned .float{animation:none}}
+.tilt{width:100%;height:100%;transform-style:preserve-3d;transition:transform .35s var(--ease)}
+.card.hover .tilt{transition:transform .08s linear}
+.face{position:relative;width:100%;height:100%;border-radius:12px;overflow:hidden;isolation:isolate;background:#E9F1FB;
+  box-shadow:0 0 0 1px rgba(255,255,255,.4) inset,0 18px 36px -14px rgba(5,20,45,.55);transition:filter .4s}
+.face::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:linear-gradient(118deg,transparent 38%,rgba(255,255,255,.22) 44%,rgba(255,255,255,.05) 52%,transparent 58%)}
+.face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;-webkit-user-drag:none;user-select:none}
+.holo,.glare{position:absolute;inset:0;pointer-events:none;border-radius:inherit}
+.holo{opacity:.18;mix-blend-mode:color-dodge;transition:opacity .3s;
+  background:repeating-linear-gradient(115deg,#3d5cff 0%,#5fd8ff 6%,#ffffff 9%,#ffb25c 13%,#ff6a3d 17%,#3d5cff 22%);
+  background-size:300% 300%;background-position:calc(var(--mx,.5)*100%) calc(var(--my,.5)*100%);
+  -webkit-mask:linear-gradient(135deg,#000 10%,transparent 45%,#000 80%);mask:linear-gradient(135deg,#000 10%,transparent 45%,#000 80%);
+  -webkit-mask-size:200% 200%;mask-size:200% 200%;-webkit-mask-position:calc(var(--mx,.5)*100%) 0;mask-position:calc(var(--mx,.5)*100%) 0}
+.glare{opacity:0;mix-blend-mode:overlay;transition:opacity .3s;
+  background:radial-gradient(circle at calc(var(--mx,.5)*100%) calc(var(--my,.5)*100%),rgba(255,255,255,.8),transparent 50%)}
+.card.hover .holo{opacity:.45}.card.hover .glare{opacity:.85}
+.card.focus{z-index:20}
+.stage.focusing .card:not(.focus) .face{filter:brightness(.55) saturate(.7)}
+
+/* ---------- UI ---------- */
+.fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:30}
+.hint{position:fixed;left:16px;right:16px;bottom:max(28px,env(safe-area-inset-bottom));margin:0;text-align:center;
+  font-size:14px;color:var(--muted);transition:opacity .4s}
+.again{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:40;
+  border:0;border-radius:999px;padding:13px 22px;font-weight:600;font-size:15px;color:#fff;background:var(--navy);
+  box-shadow:0 10px 24px -10px rgba(7,33,70,.8);cursor:pointer;transition:transform .2s var(--ease),background .2s}
+.again:hover{background:#0C3266}.again:active{transform:translateX(-50%) scale(.96)}
+.again[hidden]{display:none}
+.mute{position:fixed;top:max(16px,env(safe-area-inset-top));right:16px;z-index:40;width:40px;height:40px;border-radius:50%;
+  border:0;display:grid;place-items:center;cursor:pointer;color:var(--muted);background:rgba(127,140,160,.14)}
+.mute .off{display:none}.mute[aria-pressed=true] .on{display:none}.mute[aria-pressed=true] .off{display:inline}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- логотип Forte из Figma (файл «Главная | Продукты», фрейм «Forte logo») -->
+  <symbol id="forte-f" viewBox="0 0 884 1413.02">
+    <path d="M706.313 561.248V813.65C456.101 813.65 252.226 1017.42 252.226 1267.81V1413.02H0V1267.81C0 1194.87 11.1475 1124.62 31.6961 1058.39C72.3908 927.694 149.885 813.112 252.226 727.142C355.105 640.501 482.962 582.74 623.178 566.219C650.442 562.995 678.108 561.383 706.313 561.383Z"/>
+    <path d="M884 0V252.401H706.313C503.11 252.401 330.525 386.595 272.908 571.161C157.675 637.25 62.8551 734.771 0 852.174V706.429C0 316.878 316.828 0 706.313 0H884Z"/>
+  </symbol>
+</svg>
+
+<main class="stage" id="stage">
+  <i class="ground"></i>
+  <div class="scene" id="scene">
+    <div class="back env"></div>
+    <svg class="rays" id="rays" aria-hidden="true"></svg>
+    <div class="cards" id="cards"></div>
+    <div class="front env" id="front">
+      <div class="fringe" id="fringeFront"></div>
+      <div class="emboss" aria-hidden="true">
+        <svg class="lo"><use href="#forte-f"/></svg>
+        <svg class="hi"><use href="#forte-f"/></svg>
+        <svg class="mid"><use href="#forte-f"/></svg>
+      </div>
+    </div>
+    <div class="strip env" id="stripRest"></div>
+    <div class="torn-wrap env" id="tornWrap"></div>
+    <button class="hit" id="hit" type="button" aria-label="Конверт Forte. Потяните вдоль верхнего края слева направо или нажмите, чтобы открыть"></button>
+  </div>
+</main>
+<canvas class="fx" id="fx" aria-hidden="true"></canvas>
+<p class="hint" id="hint">Потяни вдоль верхнего края или нажми</p>
+<button class="again" id="again" type="button" hidden>Открыть ещё один</button>
+<button class="mute" id="mute" type="button" aria-label="Звук" aria-pressed="false">
+  <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><g class="on"><path d="M15.5 9.2a4 4 0 0 1 0 5.6"/><path d="M18.2 6.8a7.5 7.5 0 0 1 0 10.4"/></g><g class="off"><path d="m15.5 9.5 5 5m0-5-5 5"/></g></g></svg>
+</button>
+
+<script>
+/* ============================================================
+   Карточки — креативы из Figma (9:16). Добавляйте/меняйте тут.
+   ============================================================ */
+const CARDS = [
+  { img:'assets/card-1.webp?v=2', title:'Мобильное приложение ForteBusiness' },
+  { img:'assets/card-2.webp?v=2', title:'Бланковые тендерные гарантии' },
+  { img:'assets/card-3.webp?v=2', title:'Интернет-оплата с ForteBusiness' },
+  { img:'assets/card-4.webp?v=2', title:'ForteX — выгодная конвертация' },
+];
+/* цвета радужных лент (снизу вверх по ширине пучка) */
+const RAY_COLORS = ['#FF9A3D','#FF5A26','#C3CCE2','#0B2A9A','#2F6BFF','#7EEBFF'];
+
+/* ---------- утилиты ---------- */
+const $ = s => document.querySelector(s);
+const stage = $('#stage'), scene = $('#scene'), front = $('#front'), cardsEl = $('#cards'), raysEl = $('#rays');
+const stripRest = $('#stripRest'), tornWrap = $('#tornWrap'), fringeFront = $('#fringeFront');
+const hit = $('#hit'), hint = $('#hint'), again = $('#again'), muteBtn = $('#mute');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const rand = (a, b) => a + Math.random() * (b - a);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const T = p => `translate(${p.x}px,${p.y}px) rotate(${p.r}deg) scale(${p.s ?? 1})`;
+const SVGNS = 'http://www.w3.org/2000/svg';
+const smoothstep = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
+
+function spring(k = 170, c = 15) {
+  let x = 0, v = 0, t = 0; const dt = 1 / 240, pts = [0];
+  while (t < 3) { v += (-k * (x - 1) - c * v) * dt; x += v * dt; t += dt; pts.push(x); if (t > .25 && Math.abs(x - 1) < 6e-4 && Math.abs(v) < 6e-3) break; }
+  const n = 48, s = [];
+  for (let i = 0; i <= n; i++) s.push(+pts[Math.round(i * (pts.length - 1) / n)].toFixed(4));
+  s[n] = 1;
+  const ok = CSS.supports('animation-timing-function', 'linear(0, 1)');
+  return { easing: ok ? `linear(${s.join(',')})` : 'cubic-bezier(.3,1.4,.4,1)', duration: Math.round(t * 1000) };
+}
+const SPRING = spring(), SPRING_SOFT = spring(120, 14);
+
+/* ---------- геометрия отрыва ---------- */
+let W, H, SH, edge = [];
+const TEETH = 96;
+function measure() {
+  W = scene.offsetWidth; H = scene.offsetHeight; SH = stripRest.offsetHeight;
+  if (!edge.length) for (let i = 0; i <= TEETH; i++) edge.push({
+    j: rand(.8, 4.5),                          // где проходит разрыв (вниз от шва)
+    f: i % 2 ? rand(1, 2.5) : rand(2.5, 6.5),  // толщина белых волокон, чередуем — получаются «зубчики»
+    g: i % 2 ? rand(2.5, 6) : rand(.8, 2),
+  });
+}
+const px = ([x, y]) => `${x.toFixed(1)}px ${y.toFixed(1)}px`;
+function tearLine(X) {
+  const step = W / TEETH, out = [];
+  for (let i = 0; i * step < X; i++) out.push({ x: i * step, ...edge[i] });
+  out.push({ x: X, ...edge[Math.min(TEETH, Math.round(X / step))] });
+  return out;
+}
+/* Оторванная полоска собирается из узких вертикальных срезов.
+   Каждый срез поворачивается чуть сильнее соседа — так полоска
+   встаёт «на дыбы» у точки отрыва и ложится дугой дальше. */
+const SLICES = 48;
+let slices = [], curlOverride = null;
+function buildTorn() {
+  tornWrap.innerHTML = '';
+  slices = Array.from({ length: SLICES }, () => {
+    const wrap = document.createElement('div'); wrap.className = 'slice';
+    const el = document.createElement('div'); el.className = 'strip torn';
+    const fr = document.createElement('div'); fr.className = 'fringe'; el.append(fr);
+    const ba = document.createElement('div'); ba.className = 'ba';
+    wrap.append(el, ba); tornWrap.append(wrap);
+    return { wrap, el, fr, ba };
+  });
+}
+function jagAt(x) { return edge[clamp(Math.round(x / (W / TEETH)), 0, TEETH)]; }
+function cut(p) {
+  const X = p * W, L = tearLine(X), rev = L.slice().reverse();
+  stripRest.style.clipPath = `inset(0 0 0 ${X}px)`;
+  if (p <= 0) {
+    front.style.clipPath = 'none'; fringeFront.style.clipPath = 'inset(0 100% 0 0)';
+    slices.forEach(s => s.el.style.clipPath = s.ba.style.clipPath = 'inset(0 100% 0 0)');
+    return;
+  }
+  // лицевая сторона: рваный верх + белые волокна
+  front.style.clipPath = `polygon(${L.map(e => px([e.x, e.j])).join(',')},${X}px 0,100% 0,100% 100%,0 100%)`;
+  fringeFront.style.clipPath = `polygon(${L.map(e => px([e.x, e.j])).join(',')},${rev.map(e => px([e.x, e.j + e.f])).join(',')})`;
+  // волокна на оторванной полоске (общие для всех срезов, каждый срез обрежет своё)
+  const fringe = `polygon(${L.map(e => px([e.x, SH + e.j - e.g])).join(',')},${rev.map(e => px([e.x, SH + e.j])).join(',')})`;
+
+  /* Физика бумаги: у точки отрыва полоска почти ровная, дальше она
+     выгибается к зрителю (поворот вокруг вертикальной оси, как страница)
+     и чуть приподнимается. Срезы собраны в цепочку в 3D — без щелей. */
+  const curl = curlOverride ?? clamp(p * 3, 0, 1), Lt = Math.max(X, 1);
+  // почти вся полоска ровная и слегка повёрнута к зрителю, а свободный кончик заворачивается
+  const turn = s => curl * (.22 * s / Lt + 1.25 * smoothstep(Lt - Math.min(48, Lt * .5), Lt, s));
+  const lift = s => curl * .3 * (1 - Math.exp(-s / 22));          // кромка приподнимается над разрывом
+  const w = X / SLICES;
+  let cx = X, cy = SH, cz = 0, s = 0;
+  for (let k = 0; k < SLICES; k++) {                             // k = 0 — срез у точки отрыва
+    const b = X - k * w, a = b - w, th = turn(s + w / 2), ph = lift(s + w / 2);
+    const o = .9 + 6 * Math.abs(turn(s + w) - turn(s));         // на завитке срезы перекрываются сильнее — без «гребёнки»
+    const bottom = L.filter(e => e.x > a && e.x < b).reverse().map(e => [e.x, SH + e.j]);
+    const poly = [[a - o, 0], [b + o, 0], [b + o, SH + jagAt(b).j], ...bottom, [a - o, SH + jagAt(a).j]];
+    const { el, wrap, ba } = slices[k];
+    el.style.clipPath = `polygon(${poly.map(px).join(',')})`;
+    ba.style.clipPath = `polygon(${poly.map(([x, y]) => px([W - x, y])).join(',')})`;   // изнанка зеркальна
+    slices[k].fr.style.clipPath = fringe;
+    wrap.style.transformOrigin = `${b}px ${SH}px`;
+    wrap.style.transform = `translate3d(${(cx - b).toFixed(2)}px,${(cy - SH).toFixed(2)}px,${cz.toFixed(2)}px) rotateY(${(th * 57.3).toFixed(2)}deg) rotateZ(${(ph * 57.3).toFixed(2)}deg)`;
+    // в изгибе бумага уходит от света и темнеет
+    el.style.setProperty('--shade', (Math.sin(th) * .42 + ph * .4).toFixed(3));
+    cx -= w * Math.cos(ph) * Math.cos(th); cy -= w * Math.sin(ph); cz += w * Math.cos(ph) * Math.sin(th); s += w;
+  }
+}
+
+/* ---------- радужные ленты: веер из всего разрыва ---------- */
+const MAX_RAYS = 44;
+const rays = { len: 0, glow: 0, phase: 0, paths: [], stops: null };
+function buildRays() {
+  raysEl.innerHTML = `<defs><radialGradient id="rayFade" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity=".25"/><stop offset=".2" stop-color="#fff" stop-opacity=".25"/><stop offset=".4" stop-color="#fff"/></radialGradient>
+      <mask id="rayMask" maskUnits="userSpaceOnUse" x="-5000" y="-5000" width="10000" height="10000"><rect x="-5000" y="-5000" width="10000" height="10000" fill="url(#rayFade)"/></mask></defs>
+    <g mask="url(#rayMask)"></g>`;
+  const g = raysEl.querySelector('g'), grad = raysEl.querySelector('radialGradient');
+  rays.grad = grad; rays.stops = grad.querySelectorAll('stop');
+  rays.paths = Array.from({ length: MAX_RAYS }, (_, i) => {
+    const el = document.createElementNS(SVGNS, 'path');
+    el.setAttribute('fill', RAY_COLORS[i % RAY_COLORS.length]);
+    g.append(el);
+    return { el, tip: rand(.93, 1) };
+  });
+}
+function drawRays(open) {
+  if (rays.len < 2) { raysEl.style.opacity = 0; return; }
+  raysEl.style.opacity = rays.glow;
+  const X = open ? W : p * W;
+  const n = Math.min(MAX_RAYS, Math.max(3, Math.round(X / 12)));
+  const cx = X / 2, D = Math.max(26, X * .55), fy = SH + D;      // фокус веера — внутри конверта под разрывом
+  const half = Math.atan2(X / 2 + 6, D);
+  const r0 = D - 8 + (rays.tail || 0), R = D + rays.len, lam = 58, amp = 8;
+  // у разрыва ленты бледнее, дальше — насыщенные
+  rays.grad.setAttribute('cx', cx); rays.grad.setAttribute('cy', fy); rays.grad.setAttribute('r', R);
+  rays.stops[1].setAttribute('offset', clamp(D / R, 0, 1)); rays.stops[2].setAttribute('offset', clamp((D + 110) / R, 0, 1));
+  const pt = (a, r) => {
+    const k = clamp((r - D) / 45, 0, 1);
+    const th = a + k * amp * Math.sin(r / lam * Math.PI * 2 - rays.phase) / r;
+    return `${(cx + Math.sin(th) * r).toFixed(1)} ${(fy - Math.cos(th) * r).toFixed(1)}`;
+  };
+  rays.paths.forEach((ray, i) => {
+    const a1 = -half + 2 * half * i / n, a2 = -half + 2 * half * (i + 1) / n + .002, Ri = D - 8 + (R - D + 8) * ray.tip;
+    if (i >= n || Ri <= r0 + 4) { ray.el.setAttribute('d', ''); return; }
+    const left = [], right = [];
+    for (let r = r0; r < Ri; r += 6) { left.push(pt(a1, r)); right.push(pt(a2, r)); }
+    left.push(pt(a1, Ri)); right.push(pt(a2, Ri));
+    ray.el.setAttribute('d', `M${left.join('L')}L${right.reverse().join('L')}Z`);
+  });
+}
+const reach = () => (scene.getBoundingClientRect().top + SH + 60) / Math.cos(.9) + 80;
+
+/* ---------- звук (WebAudio, без файлов) ---------- */
+let ac, master, noise, muted = false;
+try { muted = localStorage.getItem('forte-env-muted') === '1'; } catch {}
+muteBtn.setAttribute('aria-pressed', muted);
+function audio() {
+  if (ac) { if (ac.state === 'suspended') ac.resume(); return ac; }
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+  ac = new AC(); master = ac.createGain(); master.gain.value = muted ? 0 : .7; master.connect(ac.destination);
+  noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+  const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return ac;
+}
+function rip(strength = 1) {
+  if (!audio() || muted) return;
+  const t = ac.currentTime, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = noise; f.type = 'bandpass'; f.frequency.value = rand(1600, 4200); f.Q.value = 1.1;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.22 * strength, t + .003);
+  g.gain.exponentialRampToValueAtTime(.001, t + rand(.03, .07));
+  src.connect(f).connect(g).connect(master); src.start(t, rand(0, .8)); src.stop(t + .1);
+}
+function tone(freq, at, { dur = .6, gain = .08, type = 'sine' } = {}) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(gain, at + .01); g.gain.exponentialRampToValueAtTime(.0008, at + dur);
+  o.connect(g).connect(master); o.start(at); o.stop(at + dur + .05);
+}
+function chime() {
+  if (!audio() || muted) return;
+  const t = ac.currentTime + .02;
+  [659.3, 830.6, 987.8, 1318.5].forEach((f, i) => { tone(f, t + i * .07, { gain: .07 }); tone(f * 2, t + i * .07, { gain: .015, dur: .3 }); });
+}
+function whoosh() {
+  if (!audio() || muted) return;
+  const t = ac.currentTime, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = noise; f.type = 'lowpass'; f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(3000, t + .25);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.12, t + .08); g.gain.exponentialRampToValueAtTime(.001, t + .4);
+  src.connect(f).connect(g).connect(master); src.start(t); src.stop(t + .45);
+}
+function tick(i = 0) { if (!audio() || muted) return; tone(880 + i * 110, ac.currentTime, { dur: .12, gain: .04, type: 'triangle' }); }
+muteBtn.addEventListener('click', () => {
+  muted = !muted; muteBtn.setAttribute('aria-pressed', muted);
+  if (audio()) master.gain.value = muted ? 0 : .7;
+  try { localStorage.setItem('forte-env-muted', muted ? '1' : '0'); } catch {}
+});
+
+/* ---------- конфетти: бумажки, кружки и звёздочки из всей ширины разрыва ---------- */
+const fx = $('#fx'), ctx = fx.getContext('2d');
+const COLORS = ['#FF4D7D', '#FF9147', '#FFD54F', '#3DDC97', '#4DA8FF', '#8C6BFF', '#FF63C3', '#FFFFFF', '#2F6BFF'];
+let bits = [];
+function sizeFx() { const d = Math.min(2, devicePixelRatio || 1); fx.width = innerWidth * d; fx.height = innerHeight * d; ctx.setTransform(d, 0, 0, d, 0, 0); }
+function burst(x0, x1, y) {
+  if (reduce) return;
+  const n = innerWidth < 600 ? 140 : 230, mid = (x0 + x1) / 2, half = (x1 - x0) / 2;
+  for (let i = 0; i < n; i++) {
+    const x = rand(x0 + 6, x1 - 6), side = (x - mid) / half;
+    bits.push({ x, y: y + rand(0, 14), vx: side * rand(120, 650) + rand(-220, 220), vy: -rand(800, 2300),
+      r: rand(0, 6.3), vr: rand(-11, 11), size: rand(5, 11) * (innerWidth < 600 ? .85 : 1), kind: i % 3,
+      c: COLORS[i % COLORS.length], t: -(i < 60 ? 0 : rand(0, .22)), ttl: rand(2.6, 4), f: rand(5, 11), ph: rand(0, 6.3), slip: rand(30, 90) });
+  }
+}
+function star(r) {   // четырёхлучевая искорка
+  ctx.beginPath();
+  for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, rr = k % 2 ? r * .32 : r; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+  ctx.closePath(); ctx.fill();
+}
+function drawFx(dt) {
+  if (!bits.length) return;
+  ctx.clearRect(0, 0, innerWidth, innerHeight);
+  bits = bits.filter(b => b.t < b.ttl && b.y < innerHeight + 40);
+  for (const b of bits) {
+    b.t += dt; if (b.t < 0) continue;
+    const sp = Math.hypot(b.vx, b.vy), drag = .0022 * sp;                   // сопротивление воздуха растёт со скоростью
+    b.vx -= b.vx * drag * dt; b.vy -= b.vy * drag * dt; b.vy += 1500 * dt;
+    b.x += (b.vx + Math.sin(b.t * b.f + b.ph) * b.slip) * dt; b.y += b.vy * dt; b.r += b.vr * dt;
+    ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.r);
+    ctx.globalAlpha = clamp((b.ttl - b.t) * 1.5, 0, 1); ctx.fillStyle = b.c;
+    if (b.kind === 2) star(b.size * .8);
+    else {
+      ctx.scale(1, Math.cos(b.t * b.f));                                       // кувыркается
+      if (b.kind === 1) { ctx.beginPath(); ctx.ellipse(0, 0, b.size * .5, b.size * .38, 0, 0, 7); ctx.fill(); }
+      else { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-b.size * .5, -b.size * .35, b.size, b.size * .7, 2) : ctx.rect(-b.size * .5, -b.size * .35, b.size, b.size * .7); ctx.fill(); }
+    }
+    ctx.restore();
+  }
+  if (!bits.length) ctx.clearRect(0, 0, innerWidth, innerHeight);
+}
+
+/* ---------- карточки ---------- */
+let cards = [];
+function buildCards() {
+  cardsEl.innerHTML = '';
+  cards = CARDS.map((d, i) => {
+    const el = document.createElement('div');
+    el.className = 'card';
+    el.innerHTML = `<div class="float" style="--fd:${(4.6 + i * .7).toFixed(1)}s;--fdl:${(i * .45).toFixed(2)}s;--fy:${(-8 - (i % 3) * 3)}px"><div class="tilt"><div class="face"><img src="${d.img}" alt="" draggable="false"><i class="holo"></i><i class="glare"></i></div></div></div>`;
+    el.setAttribute('role', 'img'); el.setAttribute('aria-label', d.title);
+    el.style.zIndex = i;
+    cardsEl.append(el);
+    const c = { el, tilt: el.querySelector('.tilt'), pos: { x: 0, y: 0, r: 0 }, i };
+    hover(c);
+    el.addEventListener('click', () => focusCard(c));
+    return c;
+  });
+}
+async function move(c, to, opts) {
+  const a = c.el.animate([{ transform: T(c.pos) }, { transform: T(to) }], { fill: 'forwards', ...opts });
+  c.pos = to;
+  await a.finished.catch(() => {});
+  c.el.style.transform = T(to); a.cancel();
+}
+const centerY = ch => H / 2 - (H - ch / 2 - 8);
+/* Раскладка: ровный ряд с промежутками; на узком экране — сетка 2×N.
+   Если не влезает — карточки чуть уменьшаются. */
+const TILTS = [-3.5, 1.5, -1.2, 3, -2, 2.2];
+function fanPos(i) {
+  const n = cards.length, cw = cards[0].el.offsetWidth, ch = cards[0].el.offsetHeight;
+  const narrow = innerWidth < 640;
+  const cols = narrow ? Math.min(2, n) : n, rows = Math.ceil(n / cols);
+  const gap = narrow ? 18 : Math.max(32, cw * .2);
+  const s = Math.min(1, (innerWidth - 48 - gap * (cols - 1)) / (cols * cw), (innerHeight * .8 - 70 - gap * (rows - 1)) / (rows * ch));
+  const col = i % cols, row = Math.floor(i / cols);
+  const inRow = Math.min(cols, n - row * cols);                       // неполный последний ряд — по центру
+  return {
+    x: (col - (inRow - 1) / 2) * (cw * s + gap),
+    y: centerY(ch) - 20 + (row - (rows - 1) / 2) * (ch * s + gap),
+    r: TILTS[i % TILTS.length], s,
+  };
+}
+function hover(c) {
+  const el = c.el;
+  el.addEventListener('pointermove', e => {
+    if (state !== 'fanned' || reduce) return;
+    const r = el.getBoundingClientRect(), u = clamp((e.clientX - r.left) / r.width, 0, 1), v = clamp((e.clientY - r.top) / r.height, 0, 1);
+    el.style.setProperty('--mx', u); el.style.setProperty('--my', v); el.classList.add('hover');
+    c.tilt.style.transform = `rotateY(${(u - .5) * 20}deg) rotateX(${(.5 - v) * 20}deg)`;
+  });
+  el.addEventListener('pointerleave', () => { el.classList.remove('hover'); c.tilt.style.transform = ''; });
+}
+let focused = null;
+function focusCard(c) {
+  if (state !== 'fanned') return;
+  const prev = focused; focused = prev === c ? null : c;
+  tick(c.i);
+  stage.classList.toggle('focusing', !!focused);
+  if (prev) {
+    // возвращается на место поверх соседей, а уже потом встаёт в свой слой
+    prev.el.classList.remove('focus'); prev.el.style.zIndex = 50;
+    move(prev, fanPos(prev.i), SPRING_SOFT).then(() => { if (focused !== prev) prev.el.style.zIndex = prev.i; });
+  }
+  if (focused) {
+    c.el.classList.add('focus'); c.el.style.zIndex = 100;   // выбранная карточка всегда спереди
+    const sc = Math.min(1.3, (innerHeight * .86) / c.el.offsetHeight, (innerWidth - 32) / c.el.offsetWidth);
+    move(c, { x: 0, y: centerY(c.el.offsetHeight), r: 0, s: sc }, SPRING_SOFT);
+  }
+}
+
+/* ---------- отрыв ---------- */
+let state = 'idle', p = 0, pt = 0, auto = false, drag = null, lastRip = 0;
+hit.addEventListener('pointerdown', e => {
+  if (state !== 'idle') return;
+  audio(); hit.setPointerCapture(e.pointerId);
+  drag = { x: e.clientX, x0: e.clientX, y0: e.clientY, t: performance.now(), moved: 0 };
+});
+hit.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x; drag.x = e.clientX;
+  drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0));
+  if (dx > 0) pt = clamp(pt + dx / W * 1.05, 0, 1);
+});
+function release() {
+  if (!drag) return;
+  const tap = drag.moved < 6 && performance.now() - drag.t < 400; drag = null;
+  if (tap || pt > .55) auto = true;
+}
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) hit.addEventListener(t, release);
+hit.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && state === 'idle') { e.preventDefault(); audio(); auto = true; } });
+
+function stepTear(dt) {
+  if (state !== 'idle') return;
+  if (auto) pt = Math.min(1, pt + dt * (reduce ? 6 : 2.2));
+  const before = p;
+  p += (pt - p) * Math.min(1, dt * 16);
+  if (pt - p < .002) p = pt;
+  if (p > 0) hint.style.opacity = 0;
+  if (p > before) kick(p - before);
+  if (p - lastRip > .035) { rip(clamp((p - before) / dt / 2, .4, 1.2)); lastRip = p; }
+  if (p !== before) cut(p);
+  // ленты тянутся из разрыва вслед за ним
+  const target = p < .04 ? 0 : reach() * clamp((p - .04) * 2.6, 0, 1);
+  rays.len += (target - rays.len) * Math.min(1, dt * 7);
+  rays.glow = clamp(p * 4, 0, 1);
+  if (p >= 1) open();
+}
+
+/* ---------- открытие ----------
+   0.00  полоска подлетает вверх, переворачивается изнанкой и падает;
+         конфетти и радуга выстреливают из разрыва
+   0.05  карточки по очереди выезжают из конверта
+   0.30  конверт уходит вниз
+   0.40  карточки делают круг каруселью в глубину и садятся в ряд */
+const envParts = () => [...scene.querySelectorAll('.env')];
+const smooth = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
+const ORBIT = 1.35;
+let clock = 0, openAt = 0, envGone = false, fly = null;
+function open() {
+  state = 'opening'; openAt = clock; envGone = false; hit.hidden = true;
+  chime(); whoosh();
+  throwStrip();
+  const r = scene.getBoundingClientRect(); burst(r.left, r.right, r.top + SH);
+  rays.mode = 'throw'; rays.t = 0;
+  cards.forEach((c, i) => { c.a0 = Math.PI / 2 - i * 2 * Math.PI / cards.length; c.f = fanPos(i); });
+  if (reduce) { envParts().forEach(el => el.style.opacity = 0); landCards(); }
+}
+function throwStrip() {
+  tornWrap.classList.remove('env'); tornWrap.classList.add('flying');
+  const dir = Math.random() < .5 ? -1 : 1;
+  fly = { x: 0, y: 0, vx: dir * rand(160, 280), vy: -rand(950, 1150), rz: 0, vrz: -dir * rand(90, 160),
+          ry: 0, vry: dir * rand(420, 560), rx: 0, vrx: rand(120, 220), curl: 1 };
+}
+function stepFly(dt) {
+  if (!fly) return;
+  fly.vy += 2000 * dt; fly.vx *= 1 - .5 * dt;
+  fly.x += fly.vx * dt; fly.y += fly.vy * dt;
+  fly.rz += fly.vrz * dt; fly.ry += fly.vry * dt; fly.rx += fly.vrx * dt;
+  fly.curl = Math.max(.15, fly.curl - dt * 2.5);                 // в полёте завиток расправляется
+  curlOverride = fly.curl; cut(1);
+  tornWrap.style.transform = `translate3d(${fly.x}px,${fly.y}px,0) rotateZ(${fly.rz}deg) rotateY(${fly.ry}deg) rotateX(${fly.rx}deg)`;
+  if (scene.getBoundingClientRect().top + fly.y > innerHeight + 200) { fly = null; tornWrap.style.visibility = 'hidden'; }
+}
+function stepOpen() {
+  if (state !== 'opening' || reduce) return;
+  const t = clock - openAt, n = cards.length;
+  // конверт проваливается вниз (тот же таймлайн, что и у карточек — без рассинхрона)
+  const ue = clamp((t - .18) / .5, 0, 1), fall = ue * ue * ue;
+  if (ue > 0 && !envGone) { envGone = true; stage.classList.add('open'); }
+  envParts().forEach(el => { el.style.translate = `0 ${(fall * innerHeight * .75).toFixed(1)}px`; el.style.rotate = `${(fall * 6).toFixed(2)}deg`; el.style.opacity = 1 - smooth(.55, 1, ue); });
+  if (t > .5) cardsEl.style.zIndex = 10;
+  const Rx = Math.min(innerWidth * .32, 420), Ry = Rx * .2;
+  let done = true;
+  cards.forEach((c, i) => {
+    const ch = c.el.offsetHeight, tc = t - .05 - i * .06;
+    // 1) выезд из конверта
+    const er = 1 - (1 - clamp(tc / .42, 0, 1)) ** 3;
+    let x = (i - (n - 1) / 2) * 6 * er, y = -H * .5 * er, r = 0, ry = 0, s = 1, z = i;
+    // 2) круг каруселью и посадка в ряд
+    const u = clamp((tc - .32) / ORBIT, 0, 1);
+    if (u > 0) {
+      const a = c.a0 + (1 - (1 - u) ** 2) * Math.PI * 2.3;
+      const out = smooth(.5, 1, u), ring = Math.sin(Math.min(1, u / .4) * Math.PI / 2) * (1 - out);
+      const toMid = smooth(0, .4, u), sa = Math.sin(a), ca = Math.cos(a);
+      const ox = x * (1 - toMid), oy = y + (centerY(ch) - 20 - y) * toMid;
+      x = ox * (1 - out) + c.f.x * out + ca * Rx * ring;
+      y = oy * (1 - out) + c.f.y * out + sa * Ry * ring;
+      r = -ca * 8 * ring + c.f.r * out;
+      ry = -ca * 28 * ring;
+      s = (1 + sa * .14 * ring) * (1 + (c.f.s - 1) * out);
+      z = 20 + Math.round(sa * 10 * ring) + i;                   // кто ближе к зрителю — тот сверху
+    }
+    if (u < 1) done = false;
+    c.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) rotate(${r.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) scale(${s.toFixed(3)})`;
+    c.el.style.zIndex = z;
+    if (u === 1 && !c.landed) { c.landed = true; tick(i); }
+  });
+  if (done) landCards();
+}
+function landCards() {
+  cardsEl.style.zIndex = 10;
+  cards.forEach((c, i) => { c.pos = c.f || fanPos(i); c.el.style.transform = T(c.pos); c.el.style.zIndex = i; });
+  state = 'fanned'; stage.classList.add('fanned'); again.hidden = false;
+}
+function stepRays(dt) {
+  if (state === 'idle') { rays.phase += dt * 7; drawRays(false); return; }
+  rays.phase += dt * 9;
+  if (rays.mode === 'throw') {
+    // радугу «выбрасывает» вверх: голова уходит за экран, хвост отрывается от конверта
+    rays.t += dt; const t = rays.t;
+    rays.len = reach() * (1 + 1.3 * (1 - (1 - Math.min(1, t / .5)) ** 2));
+    rays.tail = reach() * 2.4 * clamp((t - .25) / .6, 0, 1) ** 2;
+    rays.glow = 1;
+    if (t > 1) { rays.mode = null; rays.glow = 0; }
+  }
+  if (rays.glow > 0) drawRays(true); else raysEl.style.opacity = 0;
+}
+
+async function reset() {
+  if (state !== 'fanned') return;
+  state = 'closing'; again.hidden = true; focused = null; stage.classList.remove('focusing', 'fanned');
+  await Promise.all(cards.map((c, i) => move(c, { ...c.pos, y: c.pos.y + innerHeight, r: c.pos.r + rand(-30, 30) },
+    { duration: 550, delay: i * 50, easing: 'cubic-bezier(.5,0,.75,0)' })));
+  setup(true);
+}
+again.addEventListener('click', reset);
+
+function setup(enter) {
+  scene.getAnimations({ subtree: true }).forEach(a => a.cancel());
+  stage.classList.remove('open'); cardsEl.style.zIndex = '';
+  fly = null; curlOverride = null; tornWrap.className = 'torn-wrap env'; tornWrap.style.transform = ''; tornWrap.style.visibility = '';
+  envParts().forEach(el => { el.style.opacity = el.style.translate = el.style.rotate = ''; });
+  edge = []; measure();
+  p = pt = lastRip = 0; auto = false; drag = null;
+  Object.assign(rays, { len: 0, glow: 0, mode: null, tail: 0 }); buildRays(); drawRays(false);
+  buildTorn(); cut(0);
+  buildCards(); hit.hidden = false; hint.style.opacity = 1; state = 'idle';
+  if (enter && !reduce) scene.animate([{ translate: `0 ${innerHeight * .6}px`, rotate: '-6deg' }, { translate: '0 0', rotate: '0deg' }], SPRING_SOFT);
+}
+
+/* ---------- «живой» конверт на пружинах ----------
+   - без отрыва: наклоняется за курсором, мягко покачивается, иногда вздрагивает;
+   - пока тянешь полосу: за курсором почти не следит (25%),
+     зато дёргается и проседает от каждого рывка и кренится в сторону разрыва. */
+const tiltS = { tx: 0, ty: 0 };
+addEventListener('pointermove', e => {
+  if (reduce) return;
+  tiltS.tx = clamp(e.clientX / innerWidth * 2 - 1, -1, 1); tiltS.ty = clamp(e.clientY / innerHeight * 2 - 1, -1, 1);
+});
+document.documentElement.addEventListener('pointerleave', () => { tiltS.tx = tiltS.ty = 0; });
+const SP = (k, c) => ({ x: 0, v: 0, to: 0, k, c });
+const pose = { rx: SP(110, 13), ry: SP(110, 13), rz: SP(160, 9), y: SP(140, 10) };
+let nudgeAt = 4;
+function kick(dp) {                          // реакция на рывок полосы
+  if (reduce) return;
+  pose.rz.v += rand(-1, 1) * Math.min(dp, .02) * 900;
+  pose.y.v += dp * 420;
+}
+function stepTilt(dt) {
+  const on = state === 'idle', m = reduce ? 0 : 1, follow = drag ? .25 : 1;
+  pose.ry.to = on ? tiltS.tx * 20 * follow * m : 0;
+  pose.rx.to = on ? -tiltS.ty * 13 * follow * m : 0;
+  pose.y.to = on ? Math.sin(clock * 1.4) * 6 * m : 0;
+  pose.rz.to = on ? Math.sin(clock * .9) * 1.4 * m - p * 3 * m : 0;
+  if (on && !drag && p === 0 && m && clock > nudgeAt) {       // оставили в покое — вздрагивает
+    pose.rz.v += (Math.random() < .5 ? -1 : 1) * 65; nudgeAt = clock + rand(4, 7);
+  }
+  const n = Math.ceil(dt * 240), h = dt / n;
+  for (let i = 0; i < n; i++) for (const s of Object.values(pose)) { s.v += (-s.k * (s.x - s.to) - s.c * s.v) * h; s.x += s.v * h; }
+  scene.style.transform = `translateY(${pose.y.x.toFixed(2)}px) rotateZ(${pose.rz.x.toFixed(3)}deg) rotateY(${pose.ry.x.toFixed(3)}deg) rotateX(${pose.rx.x.toFixed(3)}deg)`;
+  front.style.setProperty('--sx', (pose.ry.x / 40).toFixed(3));
+}
+
+/* ---------- цикл ---------- */
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now; clock += dt;
+  stepTear(dt); stepRays(dt); stepFly(dt); stepOpen(); stepTilt(dt); drawFx(dt);
+  requestAnimationFrame(frame);
+}
+addEventListener('resize', () => {
+  sizeFx(); measure(); if (state === 'idle') cut(p);
+  if (state === 'fanned') cards.forEach(c => { if (c !== focused) { c.pos = fanPos(c.i); c.el.style.transform = T(c.pos); } });
+});
+CARDS.forEach(d => { const i = new Image(); i.src = d.img; });   // предзагрузка
+sizeFx(); setup(false); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
