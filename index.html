@@ -47,7 +47,7 @@ button{font:inherit;color:inherit}
   transform:translate(-50%,calc(var(--eh)*.5 + 18px));border-radius:50%;
   background:radial-gradient(closest-side,rgba(10,25,50,.3),transparent);transition:opacity .5s}
 .stage.open .ground{opacity:0}
-.scene{position:relative;width:var(--ew);height:var(--eh);transform-style:preserve-3d;will-change:transform}
+.scene{position:relative;width:var(--ew);height:var(--eh);transform-style:flat;will-change:transform}
 
 /* ---------- конверт ---------- */
 .back,.front,.strip{position:absolute;left:0;width:100%}
@@ -76,6 +76,13 @@ button{font:inherit;color:inherit}
 .torn-wrap{position:absolute;left:0;top:0;width:100%;height:calc(var(--sh) + 8px);z-index:5;pointer-events:none;transform-origin:50% 60%;
   transform-style:preserve-3d;perspective:1300px;perspective-origin:50% 50%;filter:drop-shadow(0 8px 10px rgba(0,10,30,.32))}
 .torn-wrap.flying{filter:none;z-index:40}
+/* телефоны: SVG/3D-фильтры и blend-режимы перерисовываются каждый кадр и роняют fps */
+@media (pointer:coarse),(max-width:700px){
+  .torn-wrap{filter:none}
+  .scene .rays{filter:drop-shadow(0 0 6px rgba(50,100,255,.7))}
+  .card .holo,.card .glare{display:none}
+  .front::before{mix-blend-mode:normal;opacity:.5}
+}
 /* срез полоски: лицевая сторона + изнанка (видна, когда полоска переворачивается в полёте) */
 .slice{position:absolute;left:0;top:0;width:100%;height:100%;transform-style:preserve-3d}
 .slice > *{backface-visibility:hidden;-webkit-backface-visibility:hidden}
@@ -199,6 +206,7 @@ const stage = $('#stage'), scene = $('#scene'), front = $('#front'), cardsEl = $
 const stripRest = $('#stripRest'), tornWrap = $('#tornWrap'), fringeFront = $('#fringeFront');
 const hit = $('#hit'), hint = $('#hint'), again = $('#again'), muteBtn = $('#mute');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const LITE = matchMedia('(pointer:coarse)').matches || innerWidth < 700;   // телефон: меньше точек и частиц
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const rand = (a, b) => a + Math.random() * (b - a);
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -242,10 +250,10 @@ function tearLine(X) {
 /* Оторванная полоска собирается из узких вертикальных срезов.
    Каждый срез поворачивается чуть сильнее соседа — так полоска
    встаёт «на дыбы» у точки отрыва и ложится дугой дальше. */
-const SLICES = 48;
+const SLICES = LITE ? 28 : 48;
 let slices = [], curlOverride = null;
 function buildTorn() {
-  tornWrap.innerHTML = '';
+  tornWrap.innerHTML = ''; cutKey = '';
   slices = Array.from({ length: SLICES }, () => {
     const wrap = document.createElement('div'); wrap.className = 'slice';
     const el = document.createElement('div'); el.className = 'strip torn';
@@ -256,9 +264,12 @@ function buildTorn() {
   });
 }
 function jagAt(x) { return edge[clamp(Math.round(x / (W / TEETH)), 0, TEETH)]; }
+let cutKey = '';
 function cut(p) {
   const X = p * W, L = tearLine(X), rev = L.slice().reverse();
-  stripRest.style.clipPath = dir > 0 ? `inset(0 0 0 ${X}px)` : `inset(0 ${X}px 0 0)`;
+  // обрезки (clip-path) — самое дорогое; пока линия разрыва не сдвинулась, пересчитываем только 3D-позы срезов
+  const key = X.toFixed(2) + dir, fresh = key !== cutKey; cutKey = key;
+  if (fresh) stripRest.style.clipPath = dir > 0 ? `inset(0 0 0 ${X}px)` : `inset(0 ${X}px 0 0)`;
   tornWrap.style.scale = dir > 0 ? '' : '-1 1';                  // оторванная полоска — зеркально, рисунка на ней нет
   if (p <= 0) {
     front.style.clipPath = 'none'; fringeFront.style.clipPath = 'inset(0 100% 0 0)';
@@ -266,8 +277,8 @@ function cut(p) {
     return;
   }
   // лицевая сторона: рваный верх + белые волокна
-  front.style.clipPath = `polygon(${L.map(e => pxm([e.x, e.j])).join(',')},${pxm([X, 0])},${pxm([W, 0])},${mx(W)}px 100%,${mx(0)}px 100%)`;
-  fringeFront.style.clipPath = `polygon(${L.map(e => pxm([e.x, e.j])).join(',')},${rev.map(e => pxm([e.x, e.j + e.f])).join(',')})`;
+  if (fresh) front.style.clipPath = `polygon(${L.map(e => pxm([e.x, e.j])).join(',')},${pxm([X, 0])},${pxm([W, 0])},${mx(W)}px 100%,${mx(0)}px 100%)`;
+  if (fresh) fringeFront.style.clipPath = `polygon(${L.map(e => pxm([e.x, e.j])).join(',')},${rev.map(e => pxm([e.x, e.j + e.f])).join(',')})`;
   // волокна на оторванной полоске (общие для всех срезов, каждый срез обрежет своё)
   const fringe = `polygon(${L.map(e => px([e.x, SH + e.j - e.g])).join(',')},${rev.map(e => px([e.x, SH + e.j])).join(',')})`;
 
@@ -286,9 +297,11 @@ function cut(p) {
     const bottom = L.filter(e => e.x > a && e.x < b).reverse().map(e => [e.x, SH + e.j]);
     const poly = [[a - o, 0], [b + o, 0], [b + o, SH + jagAt(b).j], ...bottom, [a - o, SH + jagAt(a).j]];
     const { el, wrap, ba } = slices[k];
-    el.style.clipPath = `polygon(${poly.map(px).join(',')})`;
-    ba.style.clipPath = `polygon(${poly.map(([x, y]) => px([W - x, y])).join(',')})`;   // изнанка зеркальна
-    slices[k].fr.style.clipPath = fringe;
+    if (fresh) {
+      el.style.clipPath = `polygon(${poly.map(px).join(',')})`;
+      ba.style.clipPath = `polygon(${poly.map(([x, y]) => px([W - x, y])).join(',')})`;   // изнанка зеркальна
+      slices[k].fr.style.clipPath = fringe;
+    }
     wrap.style.transformOrigin = `${b}px ${SH}px`;
     wrap.style.transform = `translate3d(${(cx - b).toFixed(2)}px,${(cy - SH).toFixed(2)}px,${cz.toFixed(2)}px) rotateY(${(th * 57.3).toFixed(2)}deg) rotateZ(${(ph * 57.3).toFixed(2)}deg)`;
     // в изгибе бумага уходит от света и темнеет
@@ -334,7 +347,7 @@ function drawRays(open) {
     const a1 = -half + 2 * half * i / n, a2 = -half + 2 * half * (i + 1) / n + .002, Ri = D - 8 + (R - D + 8) * ray.tip;
     if (i >= n || Ri <= r0 + 4) { ray.el.setAttribute('d', ''); return; }
     const left = [], right = [];
-    for (let r = r0; r < Ri; r += 6) { left.push(pt(a1, r)); right.push(pt(a2, r)); }
+    for (let r = r0; r < Ri; r += LITE ? 11 : 6) { left.push(pt(a1, r)); right.push(pt(a2, r)); }
     left.push(pt(a1, Ri)); right.push(pt(a2, Ri));
     ray.el.setAttribute('d', `M${left.join('L')}L${right.reverse().join('L')}Z`);
   });
@@ -468,7 +481,7 @@ let bits = [];
 function sizeFx() { const d = Math.min(2, devicePixelRatio || 1); fx.width = innerWidth * d; fx.height = innerHeight * d; ctx.setTransform(d, 0, 0, d, 0, 0); }
 function burst(x0, x1, y) {
   if (reduce) return;
-  const n = innerWidth < 600 ? 140 : 230, mid = (x0 + x1) / 2, half = (x1 - x0) / 2;
+  const n = LITE ? 90 : 230, mid = (x0 + x1) / 2, half = (x1 - x0) / 2;
   for (let i = 0; i < n; i++) {
     const x = rand(x0 + 6, x1 - 6), side = (x - mid) / half;
     bits.push({ x, y: y + rand(0, 14), vx: side * rand(120, 650) + rand(-220, 220), vy: -rand(800, 2300),
@@ -627,6 +640,7 @@ const ORBIT = 1.35;
 let clock = 0, openAt = 0, envGone = false, fly = null, swirled = false;
 function open() {
   state = 'opening'; openAt = clock; envGone = false; hit.hidden = true;
+  cardsEl.style.visibility = '';
   snd?.tear(0); snd?.pop(); swirled = false;
   navigator.vibrate?.(18);
   throwStrip();
@@ -724,6 +738,7 @@ again.addEventListener('click', () => { snd?.tick(); reset(); });
 function setup(enter) {
   scene.getAnimations({ subtree: true }).forEach(a => a.cancel());
   stage.classList.remove('open'); cardsEl.style.zIndex = '';
+  cardsEl.style.visibility = 'hidden';                           // пока конверт закрыт, карточек не видно совсем
   fly = null; curlOverride = null; tornWrap.className = 'torn-wrap env'; tornWrap.style.transform = ''; tornWrap.style.visibility = '';
   envParts().forEach(el => { el.style.opacity = el.style.translate = el.style.rotate = ''; });
   edge = []; measure();
@@ -764,9 +779,11 @@ function stepTilt(dt) {
   const n = Math.ceil(dt * 240), h = dt / n;
   for (let i = 0; i < n; i++) for (const s of Object.values(pose)) { s.v += (-s.k * (s.x - s.to) - s.c * s.v) * h; s.x += s.v * h; }
   scene.style.transform = `translateY(${pose.y.x.toFixed(2)}px) rotateZ(${pose.rz.x.toFixed(3)}deg) rotateY(${pose.ry.x.toFixed(3)}deg) rotateX(${pose.rx.x.toFixed(3)}deg)`;
-  front.style.setProperty('--sx', (pose.ry.x / 40).toFixed(3));
+  const sx = (pose.ry.x / 40).toFixed(3);
+  if (sx !== lastSx) { lastSx = sx; front.style.setProperty('--sx', sx); }
 }
 
+let lastSx = '';
 /* ---------- цикл ---------- */
 let last = performance.now();
 function frame(now) {
