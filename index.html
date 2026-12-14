@@ -35,6 +35,8 @@
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}
+.card,.scene{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 body{overflow:hidden;overscroll-behavior:none;
   font-family:-apple-system,"SF Pro Text","Inter",system-ui,sans-serif;-webkit-font-smoothing:antialiased;
   color:var(--text);background:radial-gradient(110% 80% at 50% 40%,var(--bg),var(--bg-edge))}
@@ -113,7 +115,7 @@ button{font:inherit;color:inherit}
   box-shadow:0 0 0 1px rgba(255,255,255,.4) inset,0 18px 36px -14px rgba(5,20,45,.55);transition:filter .4s}
 .face::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
   background:linear-gradient(118deg,transparent 38%,rgba(255,255,255,.22) 44%,rgba(255,255,255,.05) 52%,transparent 58%)}
-.face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;-webkit-user-drag:none;user-select:none}
+.face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;-webkit-user-drag:none;user-select:none;-webkit-touch-callout:none;pointer-events:none}
 .holo,.glare{position:absolute;inset:0;pointer-events:none;border-radius:inherit}
 .holo{opacity:.18;mix-blend-mode:color-dodge;transition:opacity .3s;
   background:repeating-linear-gradient(115deg,#3d5cff 0%,#5fd8ff 6%,#ffffff 9%,#ffb25c 13%,#ff6a3d 17%,#3d5cff 22%);
@@ -128,9 +130,11 @@ button{font:inherit;color:inherit}
 
 /* ---------- UI ---------- */
 .fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:30}
+/* подсказка нужна только на телефонах и планшетах; на ноутбуке/ПК её не показываем */
+@media (min-width:768px) and (pointer:fine){.hint{display:none}}
 .hint{position:fixed;left:16px;right:16px;bottom:max(28px,env(safe-area-inset-bottom));margin:0;text-align:center;
   font-size:14px;color:var(--muted);transition:opacity .4s}
-.again{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:40;
+.again{white-space:nowrap;position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:40;
   border:0;border-radius:999px;padding:13px 22px;font-weight:600;font-size:15px;color:#fff;background:var(--navy);
   box-shadow:0 10px 24px -10px rgba(7,33,70,.8);cursor:pointer;transition:transform .2s var(--ease),background .2s}
 .again:hover{background:#0C3266}.again:active{transform:translateX(-50%) scale(.96)}
@@ -165,11 +169,12 @@ button{font:inherit;color:inherit}
     </div>
     <div class="strip env" id="stripRest"></div>
     <div class="torn-wrap env" id="tornWrap"></div>
-    <button class="hit" id="hit" type="button" aria-label="Конверт Forte. Потяните вдоль верхнего края слева направо или нажмите, чтобы открыть"></button>
+    <button class="hit" id="hit" type="button" aria-label="Конверт Forte. Потяните вдоль верхнего края в любую сторону или нажмите, чтобы открыть"></button>
   </div>
 </main>
 <canvas class="fx" id="fx" aria-hidden="true"></canvas>
 <p class="hint" id="hint">Потяни вдоль верхнего края или нажми</p>
+<script>if (matchMedia('(pointer:coarse)').matches) document.getElementById('hint').textContent = 'Проведи пальцем по верхнему краю или коснись';</script>
 <button class="again" id="again" type="button" hidden>Открыть ещё один</button>
 <button class="mute" id="mute" type="button" aria-label="Звук" aria-pressed="false">
   <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><g class="on"><path d="M15.5 9.2a4 4 0 0 1 0 5.6"/><path d="M18.2 6.8a7.5 7.5 0 0 1 0 10.4"/></g><g class="off"><path d="m15.5 9.5 5 5m0-5-5 5"/></g></g></svg>
@@ -224,6 +229,10 @@ function measure() {
   });
 }
 const px = ([x, y]) => `${x.toFixed(1)}px ${y.toFixed(1)}px`;
+/* направление отрыва: 1 — слева направо, -1 — справа налево.
+   Вся геометрия считается «от края, с которого начали», а в экран зеркалится через mx */
+let dir = 1;
+const mx = x => dir > 0 ? x : W - x, pxm = ([x, y]) => px([mx(x), y]);
 function tearLine(X) {
   const step = W / TEETH, out = [];
   for (let i = 0; i * step < X; i++) out.push({ x: i * step, ...edge[i] });
@@ -249,15 +258,16 @@ function buildTorn() {
 function jagAt(x) { return edge[clamp(Math.round(x / (W / TEETH)), 0, TEETH)]; }
 function cut(p) {
   const X = p * W, L = tearLine(X), rev = L.slice().reverse();
-  stripRest.style.clipPath = `inset(0 0 0 ${X}px)`;
+  stripRest.style.clipPath = dir > 0 ? `inset(0 0 0 ${X}px)` : `inset(0 ${X}px 0 0)`;
+  tornWrap.style.scale = dir > 0 ? '' : '-1 1';                  // оторванная полоска — зеркально, рисунка на ней нет
   if (p <= 0) {
     front.style.clipPath = 'none'; fringeFront.style.clipPath = 'inset(0 100% 0 0)';
     slices.forEach(s => s.el.style.clipPath = s.ba.style.clipPath = 'inset(0 100% 0 0)');
     return;
   }
   // лицевая сторона: рваный верх + белые волокна
-  front.style.clipPath = `polygon(${L.map(e => px([e.x, e.j])).join(',')},${X}px 0,100% 0,100% 100%,0 100%)`;
-  fringeFront.style.clipPath = `polygon(${L.map(e => px([e.x, e.j])).join(',')},${rev.map(e => px([e.x, e.j + e.f])).join(',')})`;
+  front.style.clipPath = `polygon(${L.map(e => pxm([e.x, e.j])).join(',')},${pxm([X, 0])},${pxm([W, 0])},${mx(W)}px 100%,${mx(0)}px 100%)`;
+  fringeFront.style.clipPath = `polygon(${L.map(e => pxm([e.x, e.j])).join(',')},${rev.map(e => pxm([e.x, e.j + e.f])).join(',')})`;
   // волокна на оторванной полоске (общие для всех срезов, каждый срез обрежет своё)
   const fringe = `polygon(${L.map(e => px([e.x, SH + e.j - e.g])).join(',')},${rev.map(e => px([e.x, SH + e.j])).join(',')})`;
 
@@ -309,7 +319,7 @@ function drawRays(open) {
   raysEl.style.opacity = rays.glow;
   const X = open ? W : p * W;
   const n = Math.min(MAX_RAYS, Math.max(3, Math.round(X / 12)));
-  const cx = X / 2, D = Math.max(26, X * .55), fy = SH + D;      // фокус веера — внутри конверта под разрывом
+  const cx = mx(X / 2), D = Math.max(26, X * .55), fy = SH + D;      // фокус веера — внутри конверта под разрывом
   const half = Math.atan2(X / 2 + 6, D);
   const r0 = D - 8 + (rays.tail || 0), R = D + rays.len, lam = 58, amp = 8;
   // у разрыва ленты бледнее, дальше — насыщенные
@@ -568,13 +578,18 @@ hit.addEventListener('pointerdown', e => {
   if (state !== 'idle') return;
   audio(); snd?.grab(); hit.setPointerCapture(e.pointerId);
   drag = { x: e.clientX, x0: e.clientX, y0: e.clientY, t: performance.now(), moved: 0 };
+  // пока не начали рвать, сторона — та, за которую схватили
+  if (pt === 0) { const r = hit.getBoundingClientRect(); setDir(e.clientX > r.left + r.width / 2 ? -1 : 1); }
 });
 hit.addEventListener('pointermove', e => {
   if (!drag) return;
   const dx = e.clientX - drag.x; drag.x = e.clientX;
   drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0));
-  if (dx > 0) pt = clamp(pt + dx / W * 1.05, 0, 1);
+  // первое заметное движение уточняет направление: можно тянуть в любую сторону
+  if (pt === 0 && Math.abs(e.clientX - drag.x0) > 4) setDir(Math.sign(e.clientX - drag.x0));
+  if (dx * dir > 0) pt = clamp(pt + dx * dir / W * 1.05, 0, 1);
 });
+function setDir(d) { if (d && d !== dir) { dir = d; cut(p); } }
 function release() {
   if (!drag) return;
   const tap = drag.moved < 6 && performance.now() - drag.t < 400; drag = null;
@@ -613,6 +628,7 @@ let clock = 0, openAt = 0, envGone = false, fly = null, swirled = false;
 function open() {
   state = 'opening'; openAt = clock; envGone = false; hit.hidden = true;
   snd?.tear(0); snd?.pop(); swirled = false;
+  navigator.vibrate?.(18);
   throwStrip();
   const r = scene.getBoundingClientRect(); burst(r.left, r.right, r.top + SH);
   rays.mode = 'throw'; rays.t = 0;
@@ -646,6 +662,9 @@ function stepOpen() {
   if (t > .5) cardsEl.style.zIndex = 10;
   if (!swirled && t > .37) { swirled = true; snd?.swirl(ORBIT + (n - 1) * .06); }
   const Rx = Math.min(innerWidth * .32, 420), Ry = Rx * .2;
+  // на телефоне карточки во время круга уменьшаются, чтобы карусель целиком помещалась в экран
+  const cw0 = cards[0].el.offsetWidth, ch0 = cards[0].el.offsetHeight;
+  const orbitS = Math.min(1, innerWidth * .4 / cw0, innerHeight * .42 / ch0);
   let done = true;
   cards.forEach((c, i) => {
     const ch = c.el.offsetHeight, tc = t - .05 - i * .06;
@@ -663,13 +682,14 @@ function stepOpen() {
       y = oy * (1 - out) + c.f.y * out + sa * Ry * ring;
       r = -ca * 8 * ring + c.f.r * out;
       ry = -ca * 28 * ring;
-      s = (1 + sa * .14 * ring) * (1 + (c.f.s - 1) * out);
+      const base = 1 + (orbitS - 1) * toMid;
+      s = (1 + sa * .14 * ring) * (base * (1 - out) + c.f.s * out);
       z = 20 + Math.round(sa * 10 * ring) + i;                   // кто ближе к зрителю — тот сверху
     }
     if (u < 1) done = false;
     c.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) rotate(${r.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) scale(${s.toFixed(3)})`;
     c.el.style.zIndex = z;
-    if (u === 1 && !c.landed) { c.landed = true; snd?.land(i, i === n - 1); }
+    if (u === 1 && !c.landed) { c.landed = true; snd?.land(i, i === n - 1); navigator.vibrate?.(6); }
   });
   if (done) landCards();
 }
@@ -707,7 +727,7 @@ function setup(enter) {
   fly = null; curlOverride = null; tornWrap.className = 'torn-wrap env'; tornWrap.style.transform = ''; tornWrap.style.visibility = '';
   envParts().forEach(el => { el.style.opacity = el.style.translate = el.style.rotate = ''; });
   edge = []; measure();
-  p = pt = lastRip = 0; auto = false; drag = null;
+  p = pt = 0; dir = 1; auto = false; drag = null;
   Object.assign(rays, { len: 0, glow: 0, mode: null, tail: 0 }); buildRays(); drawRays(false);
   buildTorn(); cut(0);
   buildCards(); hit.hidden = false; hint.style.opacity = 1; state = 'idle';
